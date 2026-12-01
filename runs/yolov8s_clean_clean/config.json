@@ -1,0 +1,11 @@
+{
+  "model": "yolov8s",
+  "weights": "runs/train/clean/weights/last.pt",
+  "label_space": "coco",
+  "ann": "/Users/jkrek/Desktop/Deep Learning/fogbench/data/coco_mini/annotations.json",
+  "corruption": null,
+  "severity": null,
+  "imgsz": 640,
+  "score_thresh": 0.001,
+  "batch_size": 4
+}

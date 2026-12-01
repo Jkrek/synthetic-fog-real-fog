@@ -1,0 +1,11 @@
+{
+  "model": "fasterrcnn",
+  "weights": null,
+  "label_space": "coco",
+  "ann": "/Users/jkrek/Desktop/Deep Learning/fogbench/data/coco_mini/annotations.json",
+  "corruption": "fog",
+  "severity": 4,
+  "imgsz": 640,
+  "score_thresh": 0.001,
+  "batch_size": 4
+}

@@ -1,0 +1,11 @@
+# images are re-downloaded by the scripts in tools/
+data/
+# pretrained checkpoints, fetched automatically by ultralytics
+/yolov8s.pt
+/yolo11s.pt
+# identical to last.pt (no checkpoint selection was used)
+runs/train/*/weights/best.pt
+runs/*.log
+__pycache__/
+.pytest_cache/
+.DS_Store

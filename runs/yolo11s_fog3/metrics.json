@@ -1,0 +1,22 @@
+{
+  "AP": 0.43561961509739294,
+  "AP50": 0.6446057789634853,
+  "AP75": 0.44638681708740996,
+  "per_class_AP": {
+    "person": 0.5487910843856293,
+    "bicycle": 0.25093211055632314,
+    "car": 0.34247276281686084,
+    "motorcycle": 0.4251666951706054,
+    "bus": 0.6107354225575459
+  },
+  "model": "yolo11s",
+  "weights": null,
+  "label_space": "coco",
+  "ann": "/Users/jkrek/Desktop/Deep Learning/fogbench/data/coco_mini/annotations.json",
+  "corruption": "fog",
+  "severity": 3,
+  "imgsz": 640,
+  "score_thresh": 0.001,
+  "batch_size": 4,
+  "images": 500
+}
