@@ -7,7 +7,7 @@ Finished runs are skipped, so rerun the same command after an interruption, or j
 A fine-tuned model is one more row:
 
     python tools/sweep.py --images ... --ann ... --models yolov8s \
-        --weights runs/train/fogmix/weights/best.pt --label-space common --tag yolov8s_fogmix
+        --weights runs/train/fogmix/weights/last.pt --tag yolov8s_fogmix
 """
 import argparse
 import csv

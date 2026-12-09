@@ -9,3 +9,7 @@ runs/*.log
 __pycache__/
 .pytest_cache/
 .DS_Store
+# LaTeX build files
+report/*.aux
+report/*.log
+report/*.out

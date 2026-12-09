@@ -1,0 +1,730 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{url}
+\usepackage{cite}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+\graphicspath{{../figures/}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+% ---------------------------------------------------------------------------
+% TEAM CONTRIBUTION SCORES (each out of 10). Edit these, then recompile.
+% Order of the five numbers: meetings, related study, report, code, model training.
+% ---------------------------------------------------------------------------
+\newcommand{\scoreLaila}{10 & 10 & 10 & 10 & 10}
+\newcommand{\scoreMoe}{10 & 10 & 10 & 10 & 10}
+\newcommand{\scoreNour}{10 & 10 & 10 & 10 & 10}
+\newcommand{\scoreJared}{10 & 10 & 10 & 10 & 10}
+
+% ---------------------------------------------------------------------------
+% BOOTSTRAP NUMBERS, copied from the output of tools/bootstrap.py (runs/bootstrap_rtts.csv).
+% ---------------------------------------------------------------------------
+\newcommand{\ciYoloEleven}{[28.45, 33.74]}
+\newcommand{\ciYoloEight}{[27.31, 32.79]}
+\newcommand{\ciFaster}{[24.88, 29.85]}
+\newcommand{\ciRetina}{[24.58, 29.44]}
+\newcommand{\ciControl}{[28.76, 34.21]}
+\newcommand{\ciFogmix}{[30.43, 35.70]}
+\newcommand{\ciHalf}{2.6}
+\newcommand{\ciFogControl}{[$+0.45$, $+2.76$]}
+\newcommand{\ciFogControlText}{0.5 to 2.8}
+\newcommand{\pctFogControl}{all 300}
+\newcommand{\diffFogPre}{$+2.96$}
+\newcommand{\ciFogPre}{[$+1.47$, $+4.13$]}
+\newcommand{\diffControlPre}{$+1.34$}
+\newcommand{\ciControlPre}{[$+0.06$, $+2.70$]}
+
+\begin{document}
+
+\title{Synthetic Fog, Real Fog: Does Detector Robustness Measured on Synthetic Fog Transfer to Real Fog?}
+
+\author{\IEEEauthorblockN{Laila Hassan Elhadidy Nawara, Moe Aidja, Nour Mohamed, Jared Krekeler}
+\IEEEauthorblockA{Department of Computer Science, University of Cincinnati, Cincinnati, OH, USA}}
+
+\maketitle
+
+\begin{abstract}
+Published robustness rankings of object detectors rest almost entirely on synthetically corrupted images. We test
+whether such a ranking survives on photographed fog. Four COCO-pretrained detectors (Faster R-CNN, RetinaNet, YOLOv8s
+and YOLO11s) are scored on clean images, on synthetic fog at five severities, and on the real-fog RTTS set, using one
+protocol and five shared classes. The absolute ranking is the same in all three conditions. The relative ranking is
+not: under synthetic fog the two YOLO models keep 88--92\% of their clean AP against about 82\% for the two older
+detectors, but on real fog all four keep 65--67\%. We then fine-tune YOLOv8s twice on the same 2,400 images, once
+with half of them synthetically fogged and once without. Fog training raises AP on real fog by 1.6 points over the
+control (95\% interval \ciFogControlText) at a cost of 0.5 points on clean images. Synthetic fog therefore overstated the
+differences between architectures, yet training on it still helped on real fog.
+\end{abstract}
+
+\begin{IEEEkeywords}
+object detection, robustness, adverse weather, synthetic corruption, domain shift, autonomous driving
+\end{IEEEkeywords}
+
+% ===========================================================================
+\section{Background}
+
+Object detection is a computer vision task that identifies and locates objects in images. It is essential for
+autonomous driving, where reliable detection of vehicles, pedestrians, and other road users supports safe navigation.
+However, adverse weather can significantly reduce detection accuracy. Michaelis et al.~\cite{michaelis} demonstrated
+that common image corruptions can substantially affect object detection performance.
+
+Fog is particularly challenging because it reduces visibility and image contrast, making distant objects harder to
+recognize. Researchers use synthetic fog, generated artificially from clear-weather images, to evaluate models under
+controlled conditions. However, simulated fog may not fully represent natural fog. Sakaridis et al.~\cite{sakaridis}
+introduced synthetic and real fog datasets to support research on visual perception under these conditions. These
+differences create a domain gap between simulated and real environments. More recently, Pettersen and
+Zhu~\cite{pettersen} ranked detectors by robustness using only synthetic weather operators, reporting an average
+first-failure coefficient of 71.9\% for Faster R-CNN against roughly 43\% for YOLO variants; whether that ranking
+survives on photographed weather is the question this project tests.
+
+Several terms recur throughout this report. Object detection is the task of identifying and locating objects within
+images. Image corruption refers to changes that degrade the visual quality of an image. Robustness is a model's
+ability to maintain performance under degraded conditions. Synthetic fog is artificially generated fog applied to
+images, whereas real fog is naturally occurring fog captured in real-world images. The domain gap is the set of
+differences between synthetic and real environments that can affect model performance. Mean average precision (mAP)
+is the standard metric for evaluating object detection performance; following Michaelis et al.~\cite{michaelis}, mean
+performance under corruption (mPC) averages mAP over all corruption types and severities, and relative performance
+under corruption (rPC) is mPC divided by clean performance.
+
+Although synthetic fog provides a controlled environment for testing object detection models, strong performance
+under simulated conditions does not necessarily guarantee similar results in real fog. This difference raises
+concerns about how reliably synthetic-fog benchmarks represent real-world performance, and understanding the gap is
+important for improving object detection reliability in autonomous driving and other outdoor applications. The
+research question is therefore: to what extent does object detection performance under synthetic fog reflect
+performance under real-world fog, and which approaches can improve robustness across both conditions? This study
+focuses on deep learning-based object detection under synthetic and real fog, evaluates robustness and performance
+differences across fog conditions, reviews existing approaches with their methodologies, results, and limitations,
+and identifies the challenges that affect generalization from synthetic to real fog.
+
+% ===========================================================================
+\section{Related Studies}
+
+Work on detection under adverse weather falls into three families: training-time interventions that make a standard
+detector more robust (augmentation, stylization), architectural changes that learn to enhance or adapt features for
+detection end-to-end, and test-time methods that adapt a frozen detector to the target domain without labels. We
+review one benchmark-defining work and four models that span these families.
+\begin{table*}[t]
+\caption{Summary of Reviewed State-of-the-Art Approaches to Detection Under Adverse Weather}
+\label{tab:related}
+\centering
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}p{2.9cm} p{2.2cm} L p{3.3cm} p{3.9cm}@{}}
+\toprule
+Model & Base detector & Key technique & Benchmark (metric) & Reported result vs.\ baseline \\
+\midrule
+Robust Detection Benchmark + stylized training~\cite{michaelis} & Faster R-CNN R50 &
+Train on clean + AdaIN-stylized images; defines mPC / rPC &
+Cityscapes-C (AP, rPC); BDD100k real rain/snow (AP) &
+rPC 33.4\% $\rightarrow$ 47.4\% (combined); real rain rPC 99.3\%, snow 84.9\% \\
+\addlinespace
+IA-YOLO~\cite{iayolo} & YOLOv3 &
+CNN-PP predicts params of a differentiable image-processing (DIP) pipeline; end-to-end on detection loss &
+VOC\_Foggy / RTTS (mAP50, 5 cls) & 72.03 / 37.08 vs.\ 63.40 / 30.80 (YOLOv3, fog-aug) \\
+\addlinespace
+D-YOLO~\cite{dyolo} & YOLOv8 &
+Dual-route hazy + dehazed features, attention fusion, clear-feature distillation (train only) &
+RTTS / Foggy Cityscapes (mAP) & 0.430 / 0.245 vs.\ 0.381 / 0.199 (YOLOv8); 30 FPS \\
+\addlinespace
+ERUP-YOLO~\cite{erup} & YOLOv3 &
+Unified B\'ezier pixel-wise + kernel-based local filters; BPW augmentation &
+VOC\_Foggy / RTTS (mAP50, 5 cls) & 74.09 / 49.81 vs.\ 63.40 / 30.80 (YOLOv3, fog-aug) \\
+\addlinespace
+CD-Buffer~\cite{cdbuffer} & Faster R-CNN R50 &
+Test-time adaptation: subtractive channel masking + additive residual refinement, no labels &
+KITTI fog 50 m; Cityscapes$\rightarrow$ACDC fog (mAP50) & 44.80 vs.\ 21.27; 24.45 vs.\ 16.50 (source only) \\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+Michaelis et al.~\cite{michaelis} established the Robust Detection Benchmark, which remains the reference protocol
+for measuring detector robustness and is the one this project adopts. Rather than proposing a new architecture, the
+authors apply fifteen algorithmic corruptions (noise, blur, weather, and digital artifacts) at five severity levels
+to the PASCAL VOC, COCO, and Cityscapes test sets, producing PASCAL-C, COCO-C, and Cityscapes-C, and define two
+metrics: mean performance under corruption (mPC), the average precision over all corruption types and severities, and
+relative performance under corruption (rPC), the ratio of mPC to clean performance. Under this protocol a standard
+Faster R-CNN with a ResNet-50 backbone retains only 60.4\% of its clean AP50 on PASCAL-C, 50.2\% on COCO-C, and
+33.4\% on Cityscapes-C, falling from 36.4 to 12.2 AP on the latter. The paper's intervention is a data augmentation
+rather than a model change: training on a mixture of clean and AdaIN-stylized images raises Cityscapes-C mPC from
+12.2 to 17.2 and rPC from 33.4\% to 47.4\% with no loss of clean accuracy, and deeper backbones help independently,
+with COCO-C rPC rising from 50.2\% for ResNet-50 to 56.6\% for ResNeXt-101. The benchmark's strength is its
+generality and public tooling, but its central weakness for our purposes is also its most important finding: when the
+same clean-trained model is evaluated on real rainy and snowy images from BDD100k, performance is essentially
+unchanged, with rPC of 99.3\% for rain and 84.9\% for snow, which the authors themselves attribute to the real
+weather in that dataset being relatively benign. This paper therefore supplies both the metrics and the baseline
+intervention for our Phase~1 and Phase~3, and its contradictory synthetic and real results are the direct motivation
+for measuring whether the two protocols rank detectors the same way.
+
+Liu et al. proposed Image-Adaptive YOLO (IA-YOLO), an object detection framework designed to improve detection under
+adverse weather conditions~\cite{iayolo}. The model combines a CNN-based parameter predictor (CNN-PP), a
+differentiable image processing (DIP) module, and a YOLOv3 detector. The CNN-PP predicts image-specific parameters
+for operations such as defogging, color adjustment, and sharpening. The complete framework is trained end-to-end
+using detection loss and a mixture of normal and synthetically degraded images. In the authors' experiments, IA-YOLO
+achieved 72.03\% mAP on the synthetic VOC\_Foggy\_test dataset and 37.08\% mAP on the real-world RTTS dataset. These
+results exceeded the corresponding hybrid-trained YOLOv3 baseline scores of 63.40\% and 30.80\%. An important
+strength of IA-YOLO is that image enhancement is optimized for object detection rather than visual quality alone.
+However, its reliance on predefined image-processing filters and synthetic training conditions may limit its ability
+to handle unseen weather effects. This study is relevant to our project because it evaluates detection performance
+under both synthetic and real fog, helping us investigate whether improvements on synthetic data also appear in
+real-world conditions.
+
+Chu introduced D-YOLO, a framework for improving object detection in adverse weather by combining information from
+hazy and clear-image features~\cite{dyolo}. The model uses a dual-branch architecture that includes a clear-feature
+extraction subnetwork, a feature adaptation module, and an attention-based feature fusion module. During training,
+the network learns useful information from both clear and foggy images. The clear-feature extraction subnetwork is
+disabled during inference to reduce computational cost. The model was trained using synthetically fogged images
+derived from PASCAL VOC and evaluated on both synthetic and real-world foggy datasets. D-YOLO achieved an overall mAP
+of 0.430 on the real-world RTTS dataset and 0.245 on synthetic FoggyCityscapes, compared with 0.381 and 0.199 for the
+YOLOv8 baseline on the respective datasets. The authors also reported an inference speed of 30.3 FPS on an RTX 3090
+GPU. A major strength of D-YOLO is its ability to combine complementary image features without relying entirely on a
+separate image-restoration stage. However, the additional training components increase the complexity of the
+framework, and difficult scenes remain challenging. This study supports our project by showing why models should be
+evaluated on both synthetic and real fog rather than assuming that their performance will transfer equally across
+different conditions.
+
+ERUP-YOLO~\cite{erup} by Ogino et al. extends the image-adaptive detection line begun by IA-YOLO with the goal of
+removing its hand-designed filter pipeline. Instead of a fixed sequence of classical operations, ERUP-YOLO places two
+differentiable filters in front of a YOLOv3 detector: a B\'ezier-curve pixel-wise (BPW) filter, a 12-parameter
+monotonic intensity mapping applied per RGB channel that subsumes white balance, gamma, contrast, and tone
+adjustment, and a kernel-based local (KBL) filter, a pair of learned $9\times9$ kernels that approximate defogging
+and sharpening. A small convolutional predictor outputs the filter parameters per image, and the whole system is
+trained end-to-end on the detection loss alone. The same BPW filter with random parameters doubles as a
+domain-agnostic augmentation, replacing the physics-based fog and gamma augmentation that earlier methods relied on.
+On the five-class foggy benchmark ERUP-YOLO reports 74.09 mAP50 on VOC\_Foggy and 49.81 on the real-world RTTS set,
+against 72.03 and 37.08 for IA-YOLO and 63.40 and 30.80 for a fog-augmented YOLOv3 baseline, and in low light it
+reaches 59.81 on VOC\_Dark and 48.43 on ExDark. The RTTS gain is notable because it is the only real-weather number
+in the comparison, and it is the largest margin in the table, although all results are reported on a dated YOLOv3
+backbone. For our project ERUP-YOLO is the strongest candidate intervention if plain augmentation fails to transfer
+in Phase~3; equally important, its own results already hint at the gap we are testing, since gains on synthetic
+VOC\_Foggy (+10.7 over baseline) and on real RTTS (+19.0) are of different magnitudes.
+
+CD-Buffer~\cite{cdbuffer} by Song et al. takes the opposite approach to the methods above: rather than retraining the
+detector, it adapts a frozen Faster R-CNN (ResNet-50) at inference time with no target labels. The authors observe
+that existing test-time adaptation methods are either additive, inserting lightweight modules that refine features,
+or subtractive, pruning domain-sensitive channels, and that the two are complementary, with subtractive methods
+winning under severe shift and additive methods under mild shift. CD-Buffer runs both in parallel: a learnable
+channel mask suppresses the 5\% of channels whose feature statistics diverge most from precomputed source statistics,
+while residual $1\times1$ and $3\times3$ convolutions compensate those same channels, with the balance set
+channel-wise by a single feature-level L1 discrepancy metric. On synthetic KITTI fog the method reaches 44.80 / 56.06
+/ 68.42 mAP50 at 50 / 75 / 150~m visibility against 21.27 / 30.84 / 50.45 for the unadapted source model, and on the
+real-weather Cityscapes$\rightarrow$ACDC transfer it reports 24.45 (fog), 13.71 (rain), and 8.92 (night) versus
+16.50, 7.82, and 4.83 direct-test, although it is beaten on snow by two prior buffer methods and falls from 73 to
+16~FPS. Its weakness for our purposes is that the ACDC evaluation is the only real-weather result and the gains there
+are much smaller in absolute terms than on synthetic KITTI fog. CD-Buffer is relevant to our project twice over: it
+is the cheapest stretch intervention for Phase~3 because it needs no retraining, and its synthetic-versus-real gap is
+itself a data point for the hypothesis that improvements measured on generated fog do not translate one-for-one to
+photographed weather.
+
+Table~\ref{tab:related} summarizes the five approaches side by side. Because the papers use different class subsets
+and metrics, each row reports the paper's own protocol; the common thread is that every method reports its largest
+margin on synthetic fog and a smaller one on the real-weather set, where one is reported at all.
+
+The reviewed studies show that improving detection under adverse weather requires more than strong performance on
+clear images. However, they approach the problem differently. Michaelis et al.~\cite{michaelis} improve robustness
+through training data augmentation, while IA-YOLO~\cite{iayolo} and ERUP-YOLO~\cite{erup} learn image adjustments
+that support detection. D-YOLO~\cite{dyolo} combines complementary features during training, whereas
+CD-Buffer~\cite{cdbuffer} adapts the detector at test time without target labels. These approaches suggest that
+robustness can be improved at different stages, although they involve different training requirements and
+computational costs. An important finding is that improvements on synthetic fog do not translate into equal
+improvements on real weather datasets. Based on the reported results, IA-YOLO improves over its baseline by 8.63
+percentage points on VOC\_Foggy and 6.28 points on RTTS. In contrast, ERUP-YOLO improves by 10.69 points on
+VOC\_Foggy and 19.01 points on RTTS~\cite{iayolo,erup}. This means the real weather improvement is not always
+smaller. However, these differences cannot be explained by fog realism alone because the datasets also differ in
+scene content and difficulty. Comparisons across all five methods are further limited by differences in detector
+backbones, metrics, and evaluation settings. Michaelis et al.'s real weather evaluation also concerns rain and snow
+rather than real fog~\cite{michaelis}. For our project, the main gap is whether performance rankings under synthetic
+fog remain consistent under real fog. The reviewed results show benefits within individual experiments, but they do
+not establish a common ranking across both conditions. We therefore propose evaluating the same detectors using
+consistent object categories and metrics on synthetic and real fog. We should also distinguish methods that use
+target images for adaptation from those tested without adaptation. Alongside accuracy, inference speed matters:
+CD-Buffer's reported reduction from 73 to 16 FPS illustrates a practical tradeoff~\cite{cdbuffer}. This evaluation
+would help determine whether synthetic-fog benchmarks provide useful evidence of real-world robustness.
+
+% ===========================================================================
+\section{Method}
+
+\subsection{Study Design}
+
+The project has three phases, shown in Fig.~\ref{fig:pipeline}. Phase~1 ranks four pretrained detectors under
+synthetic fog. Phase~2 ranks the same detectors, with the same code and classes, on photographs of real fog. Phase~3
+tests an intervention: one detector is fine-tuned with synthetic fog in its training images and compared with a
+control that is fine-tuned identically without fog. Every model in every phase is scored by one evaluation harness
+that we wrote for the project, so that differences between conditions cannot come from differences in tooling.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[font=\footnotesize, node distance=5mm and 8mm,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, minimum height=9mm},
+  data/.style={box, fill=black!6},
+  arr/.style={-{Latex[length=2mm]}, semithick}]
+  \node[data] (eval) {COCO val2017\\evaluation subset\\500 images};
+  \node[box, right=of eval] (fog) {Clean, or synthetic fog\\at severity 1 to 5};
+  \node[data, below=of eval] (rtts) {RTTS real fog\\433 images};
+  \node[box, right=14mm of fog, yshift=-8mm] (det) {Detectors:\\4 pretrained,\\2 fine-tuned};
+  \node[box, right=of det] (score) {COCO AP on\\five shared classes};
+  \node[box, right=of score] (rank) {mPC, rPC, and ranking\\under synthetic\\vs.\ real fog};
+  \node[data, below=12mm of rtts] (train) {COCO val2017\\training subset\\2,400 images (disjoint)};
+  \node[box] (ft) at (det |- train) {Fine-tune YOLOv8s,\\10 epochs each};
+  \node[box] (mix) at ($(train.east)!0.5!(ft.west)$) {Control: all clean\\Fog-mix: half fogged};
+  \coordinate (j) at ($(fog.east)+(6mm,0)$);
+  \draw[arr] (eval) -- (fog);
+  \draw[arr] (fog.east) -- (j) |- (det.165);
+  \draw[arr] (rtts.east) -- (rtts.east -| j) |- (det.195);
+  \draw[arr] (det) -- (score);
+  \draw[arr] (score) -- (rank);
+  \draw[arr] (train) -- (mix);
+  \draw[arr] (mix) -- (ft);
+  \draw[arr] (ft) -- (det);
+  \node[anchor=south west, font=\footnotesize\itshape] at ([yshift=1mm]eval.north west) {Phase 1: synthetic fog};
+  \node[anchor=north west, font=\footnotesize\itshape] at ([yshift=-1mm]rtts.south west) {Phase 2: real fog};
+  \node[anchor=north west, font=\footnotesize\itshape] at ([yshift=-1mm]train.south west) {Phase 3: fog-augmented fine-tuning};
+\end{tikzpicture}
+\caption{Experimental pipeline. All six models pass through the same evaluation code on the same five classes.}
+\label{fig:pipeline}
+\end{figure*}
+
+\subsection{Datasets}
+
+Table~\ref{tab:data} lists the three image sets. All are restricted to the five classes that COCO~\cite{coco} and
+RTTS~\cite{reside} share: person, bicycle, car, motorcycle, and bus. Dataset categories are matched to these classes
+by name, and detector outputs for any other class are discarded before scoring.
+
+\textit{Clean and synthetic-fog evaluation set.} Of the 5,000 COCO val2017 images, 2,935 contain at least one of the
+five classes. We sample 500 of them (seed 0). The pretrained detectors were trained on COCO train2017, so these
+images are unseen by all of them.
+
+\textit{Real-fog evaluation set.} RTTS is the real-world task-driven test set of the RESIDE dehazing
+benchmark~\cite{reside}: photographs of hazy and foggy traffic scenes annotated with the same five classes. The full
+set has 4,322 images. For reasons of compute we use a 433-image split distributed with a public mirror of the
+dataset; that split is the mirror's, not an official RESIDE partition.
+
+\textit{Fine-tuning set.} A further 2,400 of the 2,935 COCO val2017 images are sampled (seed 1) with the evaluation
+images excluded, so the training and evaluation sets share no image. COCO ``crowd'' regions cannot be expressed in
+the training label format and are dropped, leaving 10,969 training boxes.
+
+\begin{table}[t]
+\setlength{\tabcolsep}{4pt}
+\caption{Image Sets (Five Shared Classes)}
+\label{tab:data}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+Set & Images & Boxes & Use \\
+\midrule
+COCO val2017 subset A & 500 & 2,594 & clean and synthetic-fog test \\
+RTTS (RESIDE) split & 433 & 4,500 & real-fog test \\
+COCO val2017 subset B & 2,400 & 11,163 & fine-tuning (disjoint from A) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Synthetic Fog}
+
+Synthetic fog is the fog corruption of the Robust Detection Benchmark~\cite{michaelis}, taken unchanged from its
+\texttt{imagecorruptions} package, which implements the operator of Hendrycks and Dietterich~\cite{hendrycks}. For an
+image $x$ with values in $[0,1]$ and maximum value $m$, the fogged image is
+\begin{equation}
+x' = \left(x + a\,P_d\right)\frac{m}{m + a},
+\end{equation}
+where $P_d$ is a plasma-fractal noise map generated by the diamond-square algorithm with roughness decay $d$, and
+$a$ sets the fog intensity. Severities 1 to 5 use $(a,d) = (1.5,2.0)$, $(2.0,2.0)$, $(2.5,1.7)$, $(2.5,1.5)$ and
+$(3.0,1.4)$. The operator adds a spatially varying haze and compresses contrast, but it does not model scene depth,
+which is one reason it may differ from real fog. Fog is applied on the fly at evaluation time, with the random
+generator seeded from the image identifier and severity, so every detector sees exactly the same fogged pixels.
+
+\subsection{Detectors}
+
+Table~\ref{tab:detectors} lists the four pretrained detectors. They cover the three families that robustness papers
+usually compare: a two-stage detector (Faster R-CNN~\cite{fasterrcnn}), a one-stage anchor-based detector
+(RetinaNet~\cite{retinanet}), and two recent one-stage anchor-free detectors (YOLOv8s and
+YOLO11s~\cite{ultralytics}). All use their publicly released COCO weights with no modification. Faster R-CNN and
+RetinaNet are the torchvision implementations with a ResNet-50 feature-pyramid backbone and ReLU activations, and use
+torchvision's default preprocessing (shorter image side resized to 800 pixels). The YOLO models use a
+letterboxed $640\times640$ input.
+
+\begin{table}[t]
+\setlength{\tabcolsep}{4pt}
+\caption{Pretrained Detectors}
+\label{tab:detectors}
+\centering
+\footnotesize
+\begin{tabular}{@{}lllr@{}}
+\toprule
+Detector & Type & Backbone & Params (M) \\
+\midrule
+Faster R-CNN & two-stage, anchors & ResNet-50 FPN & 41.8 \\
+RetinaNet & one-stage, anchors & ResNet-50 FPN & 34.0 \\
+YOLOv8s & one-stage, anchor-free & CSP (C2f blocks) & 11.2 \\
+YOLO11s & one-stage, anchor-free & CSP (C3k2 blocks) & 9.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Protocol and Metrics}
+
+Detections above a confidence threshold of 0.001 are kept and, as in the standard COCO protocol, the 100
+highest-scoring boxes per image are scored. Boxes are scored with the
+standard COCO evaluation (pycocotools): AP is average precision averaged over IoU thresholds 0.50 to 0.95 and over
+the five classes, and AP50 is the same at IoU 0.50 only. A class with no ground truth in a dataset is excluded from
+the mean. All reported AP values are multiplied by 100.
+
+Following Michaelis et al.~\cite{michaelis}, we summarize robustness with
+\begin{equation}
+\mathrm{mPC} = \frac{1}{5}\sum_{s=1}^{5}\mathrm{AP}_{s}, \qquad
+\mathrm{rPC} = \frac{\mathrm{mPC}}{\mathrm{AP}_{\mathrm{clean}}},
+\end{equation}
+where $\mathrm{AP}_s$ is AP under fog of severity $s$. Our mPC averages over the five severities of one corruption
+(fog), not the fifteen corruptions of the full benchmark. For real fog there is no clean copy of the same scenes, so
+we report RTTS AP and the ratio $\mathrm{AP}_{\mathrm{RTTS}}/\mathrm{AP}_{\mathrm{clean}}$. This ratio mixes the
+effect of fog with the difference between two datasets, so it is only meaningful for comparing detectors with each
+other, not as an absolute measure of what fog costs.
+
+Uncertainty on RTTS is estimated with a paired bootstrap: the 433 images are resampled with replacement 300 times,
+and every model is rescored on each resample. Differences between two models are computed within each resample, so
+image-to-image difficulty cancels.
+
+\subsection{Fine-Tuning (Phase 3)}
+\label{sec:finetune}
+
+\textit{Model.} The fine-tuned model is YOLOv8s~\cite{ultralytics}, 11.2 million parameters. Its backbone is a
+CSPDarknet-style stack of $3\times3$ stride-2 convolutions and C2f blocks (cross-stage partial bottlenecks with a
+second feature-fusion path), ending in a spatial-pyramid-pooling (SPPF) layer. A path-aggregation neck fuses
+features at strides 8, 16 and 32. The head is anchor-free and decoupled: at each scale, one branch predicts class
+scores and another predicts box sides as discrete distributions. Every convolution is followed by batch
+normalization and the SiLU activation. We introduce no new layers; the contribution of this phase is the controlled
+comparison, not the architecture.
+
+\textit{Loss.} Training minimizes the standard YOLOv8 objective,
+\begin{equation}
+\mathcal{L} = 7.5\,\mathcal{L}_{\mathrm{CIoU}} + 0.5\,\mathcal{L}_{\mathrm{BCE}} + 1.5\,\mathcal{L}_{\mathrm{DFL}},
+\end{equation}
+where $\mathcal{L}_{\mathrm{CIoU}}$ is the complete-IoU box regression loss~\cite{ciou},
+$\mathcal{L}_{\mathrm{BCE}}$ is binary cross-entropy on the class scores, and $\mathcal{L}_{\mathrm{DFL}}$ is the
+distribution focal loss on the box-side distributions~\cite{gfl}.
+
+\textit{Two runs.} The \emph{control} run fine-tunes on the 2,400 training images as they are. The \emph{fog-mix}
+run uses the same 2,400 images, but a random half (1,200) are replaced by a fogged copy at a severity drawn
+uniformly from 1 to 5. Both runs start from the same pretrained weights and use the same settings, number of steps
+and random seed, so any difference between them is attributable to the fog in the training images. The pretrained
+80-class output layer is kept, and only the five shared classes are labelled.
+
+\textit{Settings.} Table~\ref{tab:hparams} gives the training settings. Besides the fog replacement, both runs use
+the library's standard augmentations: mosaic (turned off for the final two epochs), random scaling and translation,
+horizontal flipping and HSV color jitter. The final-epoch weights are used for both runs. Validation during training
+was turned off, so no checkpoint was selected by looking at the evaluation images.
+
+\begin{table}[t]
+\caption{Fine-Tuning Settings (Both Runs)}
+\label{tab:hparams}
+\centering
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+Setting & Value \\
+\midrule
+Starting weights & YOLOv8s, COCO-pretrained (80-class head kept) \\
+Training images & 2,400 (fog-mix: 1,200 of them fogged) \\
+Input size & $640\times640$ \\
+Epochs / batch size & 10 / 16 (1,500 steps) \\
+Optimizer & AdamW~\cite{adamw}, $\beta_1 = 0.937$, weight decay $5\times10^{-4}$ \\
+Learning rate & $10^{-4}$, 1 warm-up epoch, linear decay to $10^{-6}$ \\
+Loss weights & box 7.5, class 0.5, DFL 1.5 \\
+Augmentation & mosaic, scale $\pm0.5$, translate $\pm0.1$, flip 0.5, HSV \\
+Seed & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textit{Hyperparameter selection.} We did not run a hyperparameter search. The settings in Table~\ref{tab:hparams}
+replaced a first attempt that used the library's defaults: a new five-class output layer, an automatically chosen
+AdamW learning rate of $1.1\times10^{-3}$, and a warm-up that starts every bias at a learning rate of 0.1. That
+attempt reduced the detector from 45.8 AP to 24.2 AP on the clean evaluation set after one epoch and to 16.9 AP
+after six, at which point we stopped it. We then kept the pretrained output layer, lowered the learning rate by an
+order of magnitude and removed the bias warm-up. These three changes were made together, so we cannot say which of
+them mattered most.
+
+\subsection{Implementation and Hardware}
+
+All code is in Python 3.10 with PyTorch 2.7.0, torchvision 0.22.0 and Ultralytics 8.4.220. Experiments ran on one
+laptop, an Apple MacBook Pro with an M2 Pro chip (12 CPU cores, 32 GB of memory). Inference and scoring ran on the
+CPU with a batch size of 4. Fine-tuning ran on the laptop's GPU through PyTorch's Metal (MPS) backend and took
+roughly 30 to 45 minutes per run. Memory use on that backend grew steadily during training, so the training script
+saves a checkpoint each epoch and restarts itself from it when memory passes 16 GB; in practice both runs restarted
+every two epochs. The evaluation harness saves detections incrementally and resumes after an interruption. Code,
+result files and trained weights are available at \url{https://github.com/Jkrek/synthetic-fog-real-fog}.
+
+% ===========================================================================
+\section{Results}
+
+\subsection{Phase 1: Pretrained Detectors Under Synthetic Fog}
+
+Table~\ref{tab:main} and Fig.~\ref{fig:severity} (left) give the results. On clean images the order is YOLO11s,
+YOLOv8s, Faster R-CNN, RetinaNet. Synthetic fog lowers every detector at every severity and never changes that
+order. It does separate the detectors by how much they lose. The two ResNet-50 detectors lose about 5 AP at the
+mildest severity and retain 81.7\% and 81.5\% of their clean AP on average (rPC). YOLOv8s retains 87.7\% and YOLO11s
+92.4\%. By this benchmark the YOLO models are clearly the more robust.
+
+\begin{table*}[t]
+\caption{Pretrained Detectors: AP on Clean Images, Synthetic Fog and Real Fog (Five Shared Classes)}
+\label{tab:main}
+\centering
+\footnotesize
+\begin{tabular}{@{}l r rrrrr rr rrr@{}}
+\toprule
+ & & \multicolumn{5}{c}{Synthetic fog severity (COCO subset)} & & & \multicolumn{3}{c}{Real fog (RTTS)} \\
+\cmidrule(lr){3-7}\cmidrule(l){10-12}
+Detector & Clean & 1 & 2 & 3 & 4 & 5 & mPC & rPC (\%) & AP & AP50 & AP / clean (\%) \\
+\midrule
+YOLO11s & 47.10 & 45.02 & 44.43 & 43.56 & 42.48 & 42.05 & 43.51 & 92.4 & 30.83 & 54.36 & 65.5 \\
+YOLOv8s & 45.78 & 42.43 & 41.15 & 39.76 & 39.33 & 38.17 & 40.17 & 87.7 & 29.60 & 51.61 & 64.7 \\
+Faster R-CNN & 41.01 & 35.81 & 34.85 & 33.34 & 32.63 & 30.90 & 33.51 & 81.7 & 27.16 & 51.50 & 66.2 \\
+RetinaNet & 39.85 & 34.52 & 33.40 & 32.13 & 31.77 & 30.59 & 32.48 & 81.5 & 26.59 & 49.68 & 66.7 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{fog_severity.pdf}
+\caption{AP against synthetic fog severity. Left: the four pretrained detectors keep their order at every severity,
+but the two YOLO models lose less. Right: YOLOv8s fine-tuned with fog in half its training images is almost flat
+across severities, while the control fine-tuned on clean images keeps falling.}
+\label{fig:severity}
+\end{figure*}
+
+\subsection{Phase 2: Real Fog, and Whether the Ranking Transfers}
+
+On RTTS the order is again YOLO11s (30.8 AP), YOLOv8s (29.6), Faster R-CNN (27.2), RetinaNet (26.6). The ranking by
+AP under synthetic fog therefore matches the ranking by AP on real fog exactly (Spearman $\rho = 1$). Two cautions
+apply. With four detectors, a perfect match occurs by chance once in 24 orderings, and on real fog the paired bootstrap
+does not separate the bottom two (Faster R-CNN minus RetinaNet: $+0.6$ AP, 95\% interval [$-0.6$, $+1.5$]). And the clean ranking is the same
+as both, so synthetic fog predicted the real-fog order no better than clean accuracy alone did.
+
+The \emph{relative} picture does not transfer (Fig.~\ref{fig:transfer}). Synthetic fog spreads the detectors over
+11 points of rPC, with the YOLO models on top. On real fog the four detectors keep between 64.7\% and 66.7\% of
+their clean AP, a spread of 2 points, and the order is reversed: the two ResNet-50 detectors are marginally ahead
+(Spearman $\rho = -0.8$ between the two relative rankings). We do not read the reversal as a finding. Each detector's RTTS AP carries a 95\% bootstrap interval of roughly
+$\pm$\ciHalf{} points (Table~\ref{tab:boot}), and the paired interval for the largest difference in ratio, RetinaNet
+against YOLOv8s, is $+2.1$ points [$-1.3$, $+5.9$], which includes zero. What the data support is the weaker
+statement that the robustness advantage synthetic fog assigns to the YOLO models is absent on real fog.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{synthetic_vs_real.pdf}
+\caption{Share of clean AP that each pretrained detector keeps. Synthetic fog separates the detectors by 11 points;
+on real fog they fall within 2 points of each other. The real-fog ratio compares two different image sets, so only
+the comparison between detectors is meaningful.}
+\label{fig:transfer}
+\end{figure}
+
+\subsection{Phase 3: Does Training on Synthetic Fog Help on Real Fog?}
+
+Table~\ref{tab:finetune} and Fig.~\ref{fig:severity} (right) compare pretrained YOLOv8s with the two fine-tuned
+models. Three results stand out.
+
+\textit{Fog training transfers.} Against the control, the fog-mix model is 1.75 points higher in mPC under synthetic
+fog and 3.45 points higher at severity 5, where its AP (39.1) is within 1.3 points of its clean AP (40.3). On real
+fog it is 1.62 AP higher (32.56 against 30.94), and 2.5 points higher in AP50. The paired bootstrap gives a 95\% interval of \ciFogControl{} for the AP difference, and the fog-mix model scored
+higher in \pctFogControl{} resamples. The gain is concentrated in two classes: car (+2.8 AP) and motorcycle (+3.7 AP).
+
+\textit{The cost on clean images is small.} The fog-mix model is 0.48 AP below the control on clean images.
+
+\textit{Fine-tuning itself moved the model.} Both fine-tuned models are about 5 AP below the pretrained detector on
+clean COCO images (40.8 and 40.3 against 45.8), and both are above it on RTTS (by 1.34 and 2.96 AP). The clean loss is largest for the rarest classes; bus falls from 62.8 to 52.4 AP for the control.
+
+\begin{table}[t]
+\setlength{\tabcolsep}{4pt}
+\caption{YOLOv8s Before and After Fine-Tuning (AP)}
+\label{tab:finetune}
+\centering
+\footnotesize
+\begin{tabular}{@{}l rrr rr@{}}
+\toprule
+ & \multicolumn{3}{c}{COCO subset} & \multicolumn{2}{c}{RTTS (real)} \\
+\cmidrule(lr){2-4}\cmidrule(l){5-6}
+Model & Clean & mPC & Sev.\ 5 & AP & AP50 \\
+\midrule
+Pretrained & 45.78 & 40.17 & 38.17 & 29.60 & 51.61 \\
+Fine-tuned, clean (control) & 40.80 & 37.71 & 35.61 & 30.94 & 53.46 \\
+Fine-tuned, fog-mix & 40.32 & 39.46 & 39.06 & 32.56 & 55.99 \\
+\midrule
+Fog-mix $-$ control & $-0.48$ & $+1.75$ & $+3.45$ & $+1.62$ & $+2.53$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{RTTS AP With 95\% Bootstrap Intervals (300 Resamples)}
+\label{tab:boot}
+\centering
+\footnotesize
+\begin{tabular}{@{}lrl@{}}
+\toprule
+Model & AP & 95\% interval \\
+\midrule
+YOLO11s & 30.83 & \ciYoloEleven \\
+YOLOv8s & 29.60 & \ciYoloEight \\
+Faster R-CNN & 27.16 & \ciFaster \\
+RetinaNet & 26.59 & \ciRetina \\
+YOLOv8s fine-tuned, clean (control) & 30.94 & \ciControl \\
+YOLOv8s fine-tuned, fog-mix & 32.56 & \ciFogmix \\
+\midrule
+Fog-mix $-$ control (paired) & $+1.62$ & \ciFogControl \\
+Fog-mix $-$ pretrained (paired) & \diffFogPre & \ciFogPre \\
+Control $-$ pretrained (paired) & \diffControlPre & \ciControlPre \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Qualitative Results}
+
+Fig.~\ref{fig:examples} shows two RTTS scenes chosen automatically as the ones where the three YOLOv8s models
+disagree most. In the first, the pretrained model finds 3 of 8 labelled objects and both fine-tuned models find 6.
+The second is a failure case: in dense fog with overlapping parked cars, the pretrained model finds 3 of 6 objects
+while the control finds none and the fog-mix model one. Fine-tuning did not help uniformly, and in the heaviest fog
+the fine-tuned models can be worse than the model they started from.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.8\textwidth]{rtts_finetune.png}
+\caption{Real-fog examples from RTTS for the three YOLOv8s models. Solid blue boxes are detections with confidence
+of at least 0.5; dashed orange boxes are labelled objects the model missed. Top: fine-tuning recovers objects the
+pretrained model misses. Bottom: a failure case in dense fog where both fine-tuned models do worse.}
+\label{fig:examples}
+\end{figure*}
+
+\subsection{Failures and Limitations}
+
+\textit{Clean accuracy fell.} Fine-tuning cost about 5 AP on clean images. We did not isolate the cause. Plausible
+contributors are the small training set (2,400 images against the 118,000 the detector was originally trained on)
+and the fact that only five of the 80 classes were labelled, so every other object in a training image was treated
+as background.
+
+\textit{The control also improved on real fog.} The control beats the pretrained model on RTTS by 1.3 AP without seeing any
+fog, although the interval on that difference (\ciControlPre) only just excludes zero. We have no tested explanation, and it means part of the fog-mix model's advantage over the pretrained model
+comes from fine-tuning rather than from fog.
+
+\textit{One training run per model.} The bootstrap interval covers variation in the test images only. Each model was
+trained once with one seed, so run-to-run variation in training is not measured.
+
+\textit{Small scale.} There are four detectors, one corruption type, 500 clean images and 433 real-fog images. Rare
+classes are thin: the clean set has 57 bus and 68 bicycle boxes, so per-class numbers are noisy.
+
+\textit{Different scenes.} RTTS and COCO differ in camera, location and class balance as well as in weather, so
+the real-fog drop cannot be attributed to fog alone.
+
+\textit{First training attempt.} As described in Section~\ref{sec:finetune}, the library's default fine-tuning settings reduced
+the detector to 16.9 AP and had to be replaced.
+
+% ===========================================================================
+\section{Discussion}
+
+\textit{Summary.} The research question was whether detector performance under synthetic fog reflects performance
+under real fog. For absolute accuracy it did: the four detectors rank identically on clean images, synthetic fog and
+real fog. For robustness, meaning how much accuracy a detector keeps, it did not: synthetic fog separates the
+architectures by 11 points of rPC, and on real fog that separation is gone.
+
+\textit{Relation to prior work.} This is consistent with the observation by Michaelis et al.~\cite{michaelis} that
+a model which collapses under synthetic corruptions can be nearly unaffected by real rain and snow; in both cases
+the synthetic benchmark makes distinctions that photographed weather does not reproduce. It also qualifies rankings
+such as that of Pettersen and Zhu~\cite{pettersen}, which rest on synthetic operators alone. Their ranking places
+Faster R-CNN well above the YOLO family; ours, under a different fog operator and a different metric, places the
+YOLO models above Faster R-CNN. The two studies are not directly comparable, but together they suggest that a
+synthetic robustness ranking depends on the choice of operator and metric, and our real-fog result suggests that
+neither ordering need hold on real images.
+
+The Phase~3 result points the other way and agrees with the reviewed methods. IA-YOLO~\cite{iayolo} and
+D-YOLO~\cite{dyolo} train on synthetically fogged images and report gains on RTTS. We find the same with the
+simplest possible version, plain fog augmentation, measured against a matched control: +1.6 AP on RTTS. As with
+IA-YOLO, the gain on real fog is of a different size from the gain on synthetic fog (+1.6 against +3.5 at the
+highest severity). Synthetic fog was therefore a poor instrument for
+\emph{comparing} architectures but a useful one for \emph{training} a detector.
+
+\textit{Unexpected outcomes.} We expected fine-tuning on in-distribution images to leave clean accuracy unchanged;
+instead it fell by 5 AP. We also expected the control to match the pretrained model on real fog; instead it was
+1.3 AP better. Both observations mean that fine-tuning changes the model in ways unrelated to fog, which is why
+the conclusion about fog rests on the comparison with the control and not with the pretrained model.
+
+\textit{Practical implications.} A practitioner choosing a detector for foggy conditions from a synthetic
+benchmark would have picked the right model here, but for the wrong reason: the YOLO models were better on real fog
+because they were better everywhere, not because they were more robust. A practitioner who wants a more fog-tolerant
+detector can expect a modest real-world gain from cheap synthetic fog augmentation, at a small cost in clean
+accuracy.
+
+\textit{Future work.} The most useful extensions are more detectors, so that a rank correlation carries statistical
+weight; the full 4,322-image RTTS set and a second real-fog dataset such as Foggy Driving~\cite{sakaridis}; several
+training seeds per model; a depth-aware fog simulator in place of the depth-free operator used here; fine-tuning
+with all 80 classes labelled, to test whether that removes the clean-accuracy loss; and the stretch interventions
+from the related studies, test-time adaptation~\cite{cdbuffer} and learned image-adaptive
+filtering~\cite{erup}, evaluated under the same matched-control design.
+
+% ===========================================================================
+\section{Team Contribution}
+
+Table~\ref{tab:team} gives each member's contribution to each component, out of 10.
+
+\begin{table}[h]
+\setlength{\tabcolsep}{3pt}
+\caption{Team Contribution (Maximum 10 per Component)}
+\label{tab:team}
+\centering
+\footnotesize
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Member & Meetings & \shortstack{Related\\study} & Report & Code & \shortstack{Model\\training} \\
+\midrule
+Laila Hassan Elhadidy Nawara & \scoreLaila \\
+Moe Aidja & \scoreMoe \\
+Nour Mohamed & \scoreNour \\
+Jared Krekeler & \scoreJared \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{thebibliography}{00}
+\bibitem{michaelis} C. Michaelis, B. Mitzkus, R. Geirhos, E. Rusak, O. Bringmann, A. S. Ecker, M. Bethge, and
+W. Brendel, ``Benchmarking robustness in object detection: Autonomous driving when winter is coming,'' in
+\emph{Proc. NeurIPS Workshop Mach. Learn. Auton. Driving}, Vancouver, BC, Canada, 2019. [Online]. Available:
+\url{https://arxiv.org/abs/1907.07484}
+\bibitem{sakaridis} C. Sakaridis, D. Dai, and L. Van Gool, ``Semantic foggy scene understanding with synthetic
+data,'' \emph{Int. J. Comput. Vis.}, vol. 126, no. 9, pp. 973--992, Sep. 2018.
+\bibitem{pettersen} F. Pettersen and H. Zhu, ``Robustness of object detection of autonomous vehicles in adverse
+weather conditions,'' 2026, arXiv:2602.12902. [Online]. Available: \url{https://arxiv.org/abs/2602.12902}
+\bibitem{iayolo} W. Liu, G. Ren, R. Yu, S. Guo, J. Zhu, and L. Zhang, ``Image-adaptive YOLO for object detection in
+adverse weather conditions,'' in \emph{Proc. AAAI Conf. Artif. Intell.}, vol. 36, no. 2, 2022, pp. 1792--1800,
+doi: 10.1609/aaai.v36i2.20072.
+\bibitem{dyolo} Z. Chu, ``D-YOLO: A robust framework for object detection in adverse weather conditions,'' 2024,
+arXiv:2403.09233. [Online]. Available: \url{https://arxiv.org/abs/2403.09233}
+\bibitem{erup} Y. Ogino, Y. Shoji, T. Toizumi, and A. Ito, ``ERUP-YOLO: Enhancing object detection robustness for
+adverse weather condition by unified image-adaptive processing,'' 2024, arXiv:2411.02799. [Online]. Available:
+\url{https://arxiv.org/abs/2411.02799}
+\bibitem{cdbuffer} Y. Song, H. Kim, and D. Hwang, ``CD-Buffer: Complementary dual-buffer framework for test-time
+adaptation in adverse weather object detection,'' 2026, arXiv:2603.26092. [Online]. Available:
+\url{https://arxiv.org/abs/2603.26092}
+\bibitem{coco} T.-Y. Lin, M. Maire, S. Belongie, J. Hays, P. Perona, D. Ramanan, P. Doll\'ar, and C. L. Zitnick,
+``Microsoft COCO: Common objects in context,'' in \emph{Proc. Eur. Conf. Comput. Vis. (ECCV)}, 2014, pp. 740--755.
+\bibitem{reside} B. Li, W. Ren, D. Fu, D. Tao, D. Feng, W. Zeng, and Z. Wang, ``Benchmarking single-image dehazing
+and beyond,'' \emph{IEEE Trans. Image Process.}, vol. 28, no. 1, pp. 492--505, Jan. 2019.
+\bibitem{hendrycks} D. Hendrycks and T. Dietterich, ``Benchmarking neural network robustness to common corruptions
+and perturbations,'' in \emph{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2019.
+\bibitem{fasterrcnn} S. Ren, K. He, R. Girshick, and J. Sun, ``Faster R-CNN: Towards real-time object detection with
+region proposal networks,'' in \emph{Adv. Neural Inf. Process. Syst.}, vol. 28, 2015.
+\bibitem{retinanet} T.-Y. Lin, P. Goyal, R. Girshick, K. He, and P. Doll\'ar, ``Focal loss for dense object
+detection,'' in \emph{Proc. IEEE Int. Conf. Comput. Vis. (ICCV)}, 2017, pp. 2980--2988.
+\bibitem{ultralytics} G. Jocher, A. Chaurasia, and J. Qiu, ``Ultralytics YOLO,'' 2023. [Online]. Available:
+\url{https://github.com/ultralytics/ultralytics}
+\bibitem{ciou} Z. Zheng, P. Wang, W. Liu, J. Li, R. Ye, and D. Ren, ``Distance-IoU loss: Faster and better learning
+for bounding box regression,'' in \emph{Proc. AAAI Conf. Artif. Intell.}, vol. 34, no. 7, 2020, pp. 12993--13000.
+\bibitem{gfl} X. Li, W. Wang, L. Wu, S. Chen, X. Hu, J. Li, J. Tang, and J. Yang, ``Generalized focal loss: Learning
+qualified and distributed bounding boxes for dense object detection,'' in \emph{Adv. Neural Inf. Process. Syst.},
+vol. 33, 2020.
+\bibitem{adamw} I. Loshchilov and F. Hutter, ``Decoupled weight decay regularization,'' in \emph{Proc. Int. Conf.
+Learn. Represent. (ICLR)}, 2019.
+\end{thebibliography}
+
+\end{document}
