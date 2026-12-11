@@ -3,7 +3,7 @@
 Does a detector's robustness measured on synthetic fog carry over to real fog?
 
 Final project for Deep Learning (CS 5173/6073), University of Cincinnati.
-The full write-up is in [report/report.pdf](report/report.pdf).
+The full write-up is in [report/report.pdf](report/report.pdf) and the poster is [poster/poster.pdf](poster/poster.pdf).
 
 ## What we found
 
@@ -38,7 +38,7 @@ RTTS and COCO are different photographs, so "real fog ÷ clean" only supports co
 | Path | Contents |
 |---|---|
 | `fogbench/` | The evaluation and training package |
-| `tools/` | Scripts that build the datasets, run the sweeps and draw the figures |
+| `tools/` | Scripts that build the datasets, run the sweeps and draw the figures and the poster |
 | `runs/summary_fog.csv` | Clean and synthetic-fog scores for all six models |
 | `runs/summary_real_fog.csv` | Real-fog scores for all six models (`yolov8s_clean` is the control, `yolov8s_fogmix` the fog-trained model) |
 | `runs/bootstrap_rtts.txt` | Confidence intervals on the real-fog scores |
@@ -48,6 +48,7 @@ RTTS and COCO are different photographs, so "real fog ÷ clean" only supports co
 | `runs/train/*/args.yaml` | Exact training settings |
 | `figures/` | Charts and example images |
 | `report/` | Final report (LaTeX source and PDF) |
+| `poster/` | Poster (PDF, PNG and the page they are made from) |
 
 The images themselves (`data/`) are not stored here; the scripts below download them.
 
@@ -91,6 +92,12 @@ Confidence intervals, charts and example images:
 python tools/bootstrap.py --ann data/rtts/annotations.json --out runs/bootstrap_rtts.csv --n 300 --runs runs/rtts/yolov8s_clean runs/rtts/yolov8s_fogmix runs/rtts/yolov8s runs/rtts/yolo11s runs/rtts/fasterrcnn runs/rtts/retinanet
 python tools/make_report_figures.py
 python tools/draw_examples.py --images data/rtts/images --runs runs/rtts/yolov8s runs/rtts/yolov8s_clean runs/rtts/yolov8s_fogmix --n 2 --out figures/rtts_finetune.png
+```
+
+The poster, built from the same result files (needs Google Chrome to make the PNG and PDF):
+
+```bash
+python tools/make_poster.py
 ```
 
 ## How the evaluation works
