@@ -7,6 +7,8 @@ Does a detector's robustness measured on synthetic fog carry over to real fog?
 Final project for Deep Learning (CS 5173/6073), University of Cincinnati.
 The full write-up is in [report/report.pdf](report/report.pdf) and the poster is [poster/poster.pdf](poster/poster.pdf).
 
+![Detector AP across clean images, synthetic fog and RTTS](demo.gif)
+
 ## What we found
 
 - **The ranking transfers.** Four pretrained detectors rank in the same order on clean images, synthetic fog and real fog.
