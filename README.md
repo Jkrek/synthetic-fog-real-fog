@@ -2,6 +2,8 @@
 
 Does a detector's robustness measured on synthetic fog carry over to real fog?
 
+[View the poster](poster/poster.png) · [Compare predictions](figures/rtts_finetune.png) · [Inspect the scores](runs/summary_fog.csv)
+
 Final project for Deep Learning (CS 5173/6073), University of Cincinnati.
 The full write-up is in [report/report.pdf](report/report.pdf) and the poster is [poster/poster.pdf](poster/poster.pdf).
 
@@ -32,6 +34,24 @@ AP (0 to 100) on five shared classes: person, bicycle, car, motorcycle, bus.
 
 Limits: four detectors, one corruption type, 500 clean and 433 real-fog images, and one training run per model.
 RTTS and COCO are different photographs, so "real fog ÷ clean" only supports comparing detectors with each other.
+
+## Experiment design
+
+```mermaid
+flowchart TD
+  A[COCO images] --> B[Clean baseline]
+  A --> C[Five fog severities]
+  D[RTTS photographs] --> E[Real fog]
+  B --> F[Four detectors]
+  C --> F
+  E --> F
+  F --> G[AP on five shared classes]
+  G --> H[Compare rankings and score retention]
+```
+
+The comparison answers two different questions. If you need to shortlist detectors, check the ranking. If you need to estimate the performance loss in deployment, measure it on real images from the target setting. The synthetic test overstates how much performance survives on RTTS.
+
+A useful follow-up is to repeat fine-tuning across seeds and collect paired clear and foggy views of the same scenes. That would help separate training variance from changes in scenery.
 
 ## What is in this repository
 
